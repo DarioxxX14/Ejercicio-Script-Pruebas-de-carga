@@ -1,0 +1,10 @@
+Esta carpeta contiene los reportes generados automáticamente por K6 al finalizar la ejecución de la prueba.
+
+Archivos que se generan aquí:
+  - reporte_completo.json  → Métricas completas en formato JSON
+  - resumen_ejecutivo.txt  → Resumen con criterios de aceptación PASS/FAIL
+
+Para generar estos archivos, ejecute:
+  k6 run scripts/login_load_test.js
+
+Consulte el archivo readme.txt para instrucciones detalladas.

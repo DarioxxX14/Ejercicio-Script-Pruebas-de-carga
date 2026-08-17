@@ -1,0 +1,20 @@
+# Reportes generados automáticamente por K6
+# Estos archivos se generan al ejecutar la prueba
+reports/reporte_completo.json
+reports/resumen_ejecutivo.txt
+reports/metrics_raw.json
+
+# Archivos temporales de sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Archivos de VSCode (opcionales, según preferencia del equipo)
+# .vscode/
+
+# Logs
+*.log
+
+# Variables de entorno (nunca versionar credenciales reales)
+.env
+.env.local

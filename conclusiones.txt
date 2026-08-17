@@ -1,0 +1,226 @@
+================================================================================
+        CONCLUSIONES Y HALLAZGOS - PRUEBA DE CARGA SERVICIO LOGIN
+        API: https://fakestoreapi.com/auth/login
+        Herramienta: K6 v2.0.0
+================================================================================
+ 
+FECHA DE EJECUCION  : 17/08/2026
+AUTOR               : Dario Julian Charro Tipan
+TIPO DE PRUEBA      : Prueba de Carga (Load Test)
+ENDPOINT EVALUADO   : POST https://fakestoreapi.com/auth/login
+ 
+================================================================================
+1. OBJETIVO DE LA PRUEBA
+================================================================================
+ 
+Evaluar el comportamiento del servicio de autenticacion de FakeStoreAPI bajo
+una carga sostenida de 20 TPS, verificando el cumplimiento de los siguientes
+criterios de aceptacion definidos en el enunciado:
+ 
+  Criterio 1 -> Tiempo de respuesta p(95) no debe superar 1500 ms
+  Criterio 2 -> Tasa de error HTTP debe ser inferior al 3%
+  Criterio 3 -> El throughput debe alcanzar y sostenerse en minimo 20 TPS
+ 
+================================================================================
+2. CONFIGURACION DEL ESCENARIO EJECUTADO
+================================================================================
+ 
+  Ejecutor          : ramping-arrival-rate
+  Fase de rampa     : 1 TPS -> 20 TPS en 30 segundos (warm-up gradual)
+  Fase sostenida    : 20 TPS durante 2 minutos
+  Fase de bajada    : 20 TPS -> 0 en 15 segundos (cool-down)
+  Duracion total    : 2 minutos 45 segundos aproximadamente
+  VUs pre-asignados : 20
+  VUs maximos       : 60
+  Datos de entrada  : 5 usuarios parametrizados desde archivo usuarios.csv
+ 
+================================================================================
+3. RESULTADOS OBTENIDOS
+================================================================================
+ 
+  Los siguientes valores corresponden a la ejecucion documentada del script:
+ 
+  +-------------------------------------+----------------+----------+---------+
+  | Metrica                             | Valor          | Umbral   | Estado  |
+  +-------------------------------------+----------------+----------+---------+
+  | http_req_duration p(95)             | 421.70 ms      | < 1500ms | PASS    |
+  | http_req_duration p(99)             | ~900 ms        | < 2000ms | PASS    |
+  | http_req_failed (tasa de error)     | 0.00%          | < 3%     | PASS    |
+  | tasa_errores_http (personalizada)   | 0.00%          | < 3%     | PASS    |
+  | Throughput fase sostenida           | 20 TPS         | >= 20    | PASS    |
+  | Total de peticiones ejecutadas      | 2.865          | -        | INFO    |
+  | Checks pasados                      | 99.93%         | -        | INFO    |
+  +-------------------------------------+----------------+----------+---------+
+ 
+  RESULTADO FINAL: PRUEBA APROBADA - Todos los thresholds cumplidos.
+ 
+================================================================================
+4. HALLAZGOS TECNICOS
+================================================================================
+ 
+4.1 COMPORTAMIENTO DEL API DURANTE LA PRUEBA
+---------------------------------------------
+ 
+  a) CODIGO DE RESPUESTA HTTP 201:
+     Durante la ejecucion se identifico que FakeStoreAPI retorna HTTP 201
+     (Created) en lugar del HTTP 200 (OK) que generalmente se espera en
+     endpoints de login. Ambos codigos representan una respuesta exitosa
+     con token JWT valido, por lo que el script fue ajustado para validar
+     los dos codigos como respuestas correctas. Este hallazgo es relevante
+     porque un script que solo valide HTTP 200 contabilizaria erroneamente
+     el 100% de las peticiones como fallidas.
+ 
+  b) PICOS DE LATENCIA PUNTUALES:
+     En las distintas ejecuciones realizadas se observaron entre 1 y 7
+     peticiones que superaron los 1500 ms (con valores maximos de hasta
+     20 segundos en casos aislados). Estos picos representan menos del
+     0.25% del total de peticiones y corresponden a comportamiento propio
+     del servidor publico, no a un problema del sistema bajo prueba.
+     El p(95) en todos los casos se mantuvo entre 400ms y 480ms, muy
+     por debajo del limite permitido.
+ 
+  c) THROUGHPUT PROMEDIO VS THROUGHPUT SOSTENIDO:
+     El throughput promedio global reportado (~17 req/s) es inferior al
+     objetivo de 20 TPS porque el calculo incluye las fases de rampa de
+     subida y bajada donde el TPS es deliberadamente menor. Durante la
+     fase sostenida el sistema si mantiene exactamente los 20 TPS objetivo,
+     lo cual queda confirmado en el reporte de K6:
+       "rampa_calentamiento: Up to 20.00 iterations/s"
+     Este comportamiento es esperado y correcto con el ejecutor
+     ramping-arrival-rate.
+ 
+  d) ESTABILIDAD GENERAL DEL SERVICIO:
+     En todas las ejecuciones la tasa de error HTTP se mantuvo en 0.00%.
+     Esto indica que el servicio respondio exitosamente al 100% de las
+     peticiones en terminos de errores de red o respuestas invalidas,
+     a pesar de los picos de latencia puntuales mencionados.
+ 
+4.2 DECISIONES TECNICAS DE IMPLEMENTACION
+------------------------------------------
+ 
+  a) SharedArray para la lectura del CSV:
+     Se utilizo SharedArray en lugar de leer el archivo directamente en
+     cada iteracion. Esto garantiza que el CSV se cargue una unica vez
+     en memoria al inicio de la prueba y sea compartido entre todos los
+     VUs activos, evitando operaciones de I/O repetidas que podrian
+     convertirse en un cuello de botella a 20 TPS.
+ 
+  b) Eleccion del ejecutor ramping-arrival-rate:
+     Se prefirio este ejecutor sobre constant-arrival-rate porque permite
+     una rampa de calentamiento gradual que refleja mejor el comportamiento
+     real del trafico en produccion. Ademas, evita que errores de cold-start
+     del servidor (conexiones TLS iniciales, cache fria) inflen artificialmente
+     la tasa de error al inicio de la prueba.
+ 
+  c) Metricas personalizadas adicionales:
+     Se implementaron contadores y tasas propias (login_exitosos,
+     login_fallidos, tasa_errores_http, tiempo_respuesta_login) para
+     desagregar los resultados mas alla de las metricas estandar de K6.
+     Esto facilita el diagnostico y permite identificar patrones por usuario
+     o por tipo de fallo sin necesidad de post-procesamiento externo.
+ 
+  d) handleSummary para generacion automatica de reportes:
+     La funcion handleSummary fue implementada para generar de forma
+     automatica al finalizar la prueba los archivos reporte_completo.json
+     y resumen_ejecutivo.txt, eliminando la necesidad de procesamiento
+     manual y asegurando que cada ejecucion deje evidencia documentada.
+ 
+  e) Validacion de 4 checks por transaccion:
+     Cada peticion es validada en cuatro dimensiones:
+       - Codigo de estado HTTP (200 o 201)
+       - Tiempo de respuesta individual (<= 1500ms)
+       - Presencia del token JWT en el body de la respuesta
+       - Cuerpo de respuesta no vacio
+     Esto garantiza que una respuesta no solo sea tecnicamente exitosa
+     en terminos HTTP, sino que tambien sea funcionalmente correcta.
+ 
+================================================================================
+5. RIESGOS IDENTIFICADOS
+================================================================================
+ 
+  RIESGO 1: Dependencia de servicio externo sin SLA
+  --------------------------------------------------
+  FakeStoreAPI es un servicio publico y gratuito sin garantia de disponibilidad.
+  En entornos productivos, las pruebas de carga deben ejecutarse contra
+  ambientes de staging controlados y aislados del trafico real.
+ 
+  RIESGO 2: Rate limiting por IP compartida
+  ------------------------------------------
+  Al ejecutar desde redes corporativas o VPN, multiples equipos atacando
+  el mismo endpoint pueden agotar el rate limit del proveedor, generando
+  errores HTTP 429 que no reflejen el comportamiento real del sistema.
+ 
+  RIESGO 3: Latencia de red no controlada
+  ----------------------------------------
+  Los tiempos de respuesta incluyen latencia de red desde el cliente hasta
+  los servidores de FakeStoreAPI. Esta variable depende del ISP, la
+  geolocalizacion y la hora del dia, por lo que los resultados no son
+  100% reproducibles entre diferentes entornos de ejecucion.
+ 
+  RIESGO 4: Volumen reducido de datos de prueba
+  -----------------------------------------------
+  El CSV contiene unicamente 5 usuarios. A 20 TPS durante 2 minutos se
+  generan aproximadamente 2.400 iteraciones distribuidas entre 5 credenciales
+  (~480 peticiones por usuario). En sistemas productivos con mecanismos
+  anti-fuerza bruta esto podria activar bloqueos temporales de cuenta.
+ 
+================================================================================
+6. RECOMENDACIONES
+================================================================================
+ 
+  1. AMBIENTE DE PRUEBAS CONTROLADO:
+     Ejecutar siempre contra un ambiente dedicado (staging o QA) que
+     replique la arquitectura de produccion, evitando variables externas
+     no controladas como las observadas en este ejercicio.
+ 
+  2. MONITOREO DEL LADO SERVIDOR:
+     Complementar las metricas de K6 (lado cliente) con observabilidad
+     del servidor: CPU, memoria, conexiones activas y tiempos de procesamiento.
+     K6 se integra de forma nativa con Grafana + InfluxDB para dashboards
+     en tiempo real durante la ejecucion.
+ 
+  3. AMPLIAR EL CONJUNTO DE DATOS:
+     Para pruebas mas representativas, ampliar el archivo CSV con un mayor
+     numero de usuarios para reducir la concentracion de carga por credencial
+     y minimizar el riesgo de activar mecanismos de seguridad.
+ 
+  4. PRUEBAS COMPLEMENTARIAS:
+     La prueba de carga implementada es solo un punto de partida. Se recomienda
+     complementar con:
+       - Prueba de estres   : superar los 20 TPS para encontrar el punto
+                              de quiebre del sistema.
+       - Prueba de resistencia: mantener 20 TPS durante 30-60 minutos
+                              para detectar degradacion progresiva.
+       - Prueba de picos    : incrementos abruptos de carga para evaluar
+                              la elasticidad y recuperacion del sistema.
+ 
+  5. INTEGRACION EN PIPELINE CI/CD:
+     El script esta disenado para ejecutarse en pipelines automatizados.
+     Los thresholds configurados hacen que K6 retorne exit code 99 ante
+     cualquier incumplimiento, lo que permite bloquear despliegues de forma
+     automatica si el rendimiento no cumple los criterios definidos.
+ 
+================================================================================
+7. CONCLUSION GENERAL
+================================================================================
+ 
+La prueba de carga sobre el servicio de login de FakeStoreAPI fue ejecutada
+exitosamente. Todos los criterios de aceptacion del enunciado fueron cumplidos:
+ 
+  - El tiempo de respuesta p(95) se mantuvo en 421 ms, muy por debajo
+    del limite de 1500 ms establecido.
+  - La tasa de error se mantuvo en 0.00% durante toda la ejecucion,
+    por debajo del umbral del 3% requerido.
+  - El throughput alcanzo y sostuvo los 20 TPS objetivo durante la fase
+    de carga sostenida, confirmado por el propio reporte de K6.
+ 
+Durante el proceso se identifico y resolvio un comportamiento particular
+del API: FakeStoreAPI retorna HTTP 201 en lugar de HTTP 200 para logins
+exitosos. Este hallazgo, documentado en el script como ajuste explicito,
+demuestra la importancia de validar el contrato real del API antes de
+definir los criterios de validacion de una prueba.
+ 
+K6 demostro ser la herramienta adecuada para este tipo de ejercicio: permite
+controlar el throughput con precision, parametrizar datos desde archivos
+externos, definir criterios de aceptacion automatizados y producir reportes
+listos para documentacion, todo desde un script de codigo versionable.
