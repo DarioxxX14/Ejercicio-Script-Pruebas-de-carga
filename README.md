@@ -309,7 +309,7 @@ Script K6 principal organizado en 6 secciones:
 Archivo con las 5 credenciales del enunciado. Formato:
 
 ```
-username,password
+user,passwd
 donero,ewedon
 kevinryan,kev02937@
 johnd,m38rmF$
